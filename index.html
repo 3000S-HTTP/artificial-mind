@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#040406">
+  <link rel="icon" href="data:,">
+  <title>Artificial Mind</title>
+  <style>
+    :root { color-scheme: dark; background: #040406; }
+    body { margin: 0; overflow: hidden; overscroll-behavior: none; }
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+      -webkit-tap-highlight-color: transparent;
+    }
+    canvas:active { cursor: grabbing; }
+    .controls {
+      position: fixed;
+      inset-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+      top: env(safe-area-inset-top, 0px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(16px, 5.5vh, 72px));
+      display: flex;
+      align-items: end;
+      justify-content: center;
+      gap: clamp(7px, 2.6vw, 14px);
+      pointer-events: none;
+    }
+    button {
+      pointer-events: auto;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(6px, 2vw, 10px);
+      width: clamp(93px, 30vw, 122px);
+      height: clamp(44px, 6vh, 50px);
+      padding: 0;
+      font: 500 14px/1 system-ui, sans-serif;
+      letter-spacing: .015em;
+      color: #ececef;
+      border-radius: 100px;
+      border: 1px solid #38383d;
+      background: linear-gradient(175deg, #1d1d20f5, #101013f5 78%);
+      box-shadow: inset 0 1px 0 #ffffff0e, 0 3px 10px #0004;
+      transition: border-color .18s, color .18s, box-shadow .18s, transform .18s;
+    }
+    #mic { width: clamp(82px, 25vw, 104px); }
+    svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #playback svg { fill: currentColor; stroke: none; }
+    @media (hover: hover) {
+      button:hover { border-color: #68686d; color: white; box-shadow: inset 0 2px 16px #ffffff0b; }
+    }
+    button:active { transform: scale(.96); }
+    button:focus-visible, canvas:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+    canvas:focus-visible { outline-offset: -3px; }
+    button[aria-pressed="true"] {
+      border-color: #fff;
+      background: linear-gradient(#fff, #c9c9cf);
+      box-shadow: 0 0 22px #ffffff19;
+      color: #09090b;
+    }
+    #mic[aria-busy="true"] { border-style: dashed; }
+    #mic:not(.blocked) .slash, #playback.play .pause-icon, #playback:not(.play) .play-icon { display: none; }
+    @media (max-width: 350px) {
+      button { font-size: 13px; }
+      svg { width: 16px; height: 16px; }
+    }
+    @media (max-height: 500px) { .controls { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); } }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+</head>
+<body>
+  <canvas tabindex="0" aria-label="Artificial mind. Drag or use arrow keys to rotate. Pinch, scroll, or use plus and minus to zoom. Tap or press Enter for a burst."></canvas>
+  <div class="controls" role="group" aria-label="Animation controls">
+    <button id="speak" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m5-9v14M12 2v20m5-15v10m5-7v4"/></svg>
+      Speak
+    </button>
+    <button id="mic" type="button" aria-pressed="false" aria-live="polite">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 19v3m-3.5 0h7"/><path class="slash" d="M2 2l20 20"/></svg>
+      <span>Mic</span>
+    </button>
+    <button id="playback" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <g class="pause-icon"><rect x="5.5" y="3.5" width="4.5" height="17" rx="1.4"/><rect x="14" y="3.5" width="4.5" height="17" rx="1.4"/></g>
+        <path class="play-icon" d="M6 4a1.25 1.25 0 0 1 1.9-1L21 11a1.2 1.2 0 0 1 0 2L7.9 21A1.25 1.25 0 0 1 6 20Z"/>
+      </svg>
+      <span>Pause</span>
+    </button>
+  </div>
+  <script>
+  (() => {
+    'use strict';
+    const canvas = document.querySelector('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const speak = document.getElementById('speak');
+    const mic = document.getElementById('mic');
+    const playback = document.getElementById('playback');
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const { sin, cos, sqrt, exp, PI } = Math;
+    const TAU = 2 * PI;
+    const clamp = (n, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
+    let seed = 17111;
+    function random() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    // Sample a few alternatives per point to avoid clusters of coincident nodes.
+    function spherical(radius) {
+      const latitude = random() * 2 - 1, angle = random() * TAU;
+      const ring = sqrt(1 - latitude * latitude) * radius;
+      return { x: ring * cos(angle), y: latitude * radius * 1.07, z: ring * sin(angle) };
+    }
+    function distance2(a, b) {
+      return (a.x-b.x)**2 + (a.y-b.y)**2 + (a.z-b.z)**2;
+    }
+    const nodes = [], edges = [];
+    for (let i = 0; i < 320; i++) {
+      const shell = i < 240;
+      let best, separation = -1;
+      for (let j = 0; j < (shell ? 4 : 2); j++) {
+        const p = spherical(shell ? .75 + .3 * random() : .55 * random() ** .64);
+        let nearest = Infinity;
+        for (let k = shell ? 0 : 240; k < i; k++) nearest = Math.min(nearest, distance2(nodes[k], p));
+        if (nearest > separation) { best = p; separation = nearest; }
+      }
+      nodes.push({ ...best, id: i, phase: random() * TAU, rate: .8 + random() * 1.3,
+        size: 1.25 + 3.8 * random() ** 2.3, light: random(), sx: 0, sy: 0, depth: 0, scale: 1 });
+    }
+
+    // Undirected nearest-neighbour graph. Store control points in model space
+    // so the bends, as well as their endpoints, rotate with the sculpture.
+    const pairs = new Set();
+    for (const a of nodes) {
+      const nearest = nodes.filter(b => b !== a).sort((b, c) => distance2(a,b) - distance2(a,c));
+      for (const b of nearest.slice(0, 4)) {
+        const key = Math.min(a.id,b.id) * nodes.length + Math.max(a.id,b.id);
+        if (pairs.has(key)) continue;
+        pairs.add(key);
+        const length = sqrt(distance2(a,b));
+        const bend = spherical(length * (.2 + .32 * random()));
+        const bow = .5 + length * (random() * .18 + .04);
+        const control = { x: (a.x+b.x)*bow + bend.x, y: (a.y+b.y)*bow + bend.y, z: (a.z+b.z)*bow + bend.z };
+        edges.push({ a, b, control, length, weight: random(), split: random() - .5, detail: random() });
+      }
+    }
+    const bins = Array.from({length: 12}, () => []);
+    const dust = Array.from({ length: 640 }, () => {
+      const r = random() ** .7 * 1.48 + .03;
+      return { ...spherical(r), size: .8 + random() ** 3 * 1.05, alpha: (.14 + random() * .46) * clamp(2.5 - r * 1.35) };
+    });
+    function jump(pulse) {
+      pulse.edge = edges[Math.floor(random() * edges.length)];
+      pulse.speed = (.105 + random() * .16) / Math.max(.13, pulse.edge.length);
+      pulse.reverse = random() < .5;
+    }
+    const pulses = Array.from({length: 110}, () => {
+      const pulse = { t: random(), size: .8 + random() * .75 };
+      jump(pulse);
+      return pulse;
+    });
+
+    // Rasterize highlights and falloffs just once. No per-frame blur filters.
+    function image(size, draw) {
+      const surface = typeof OffscreenCanvas === 'function'
+        ? new OffscreenCanvas(size, size) : document.createElement('canvas');
+      if (!surface.transferToImageBitmap) surface.width = surface.height = size;
+      const c = surface.getContext('2d');
+      c.translate(size/2, size/2);
+      c.scale(size/2, size/2);
+      draw(c);
+      return surface.transferToImageBitmap ? surface.transferToImageBitmap() : surface;
+    }
+    function glow(stops, size = 96) {
+      return image(size, c => {
+        const g = c.createRadialGradient(0,0,0, 0,0,1);
+        for (const [r, alpha] of stops) g.addColorStop(r, `rgba(255,255,255,${alpha})`);
+        c.fillStyle = g;
+        c.fillRect(-1,-1,2,2);
+      });
+    }
+    const halo = glow([[0,1],[.08,.82],[.16,.5],[.29,.21],[.54,.055],[1,0]]);
+    const haze = glow([[0,1],[.08,.76],[.24,.37],[.45,.155],[.72,.045],[1,0]], 512);
+    const spark = glow([[0,1],[.13,1],[.16,.94],[.21,.56],[.35,.22],[.62,.05],[1,0]]);
+    const silver = image(192, c => {
+      // Bake the halo, reflections and specular highlight into a single sprite.
+      c.globalAlpha = .68;
+      c.drawImage(halo,-1,-1,2,2);
+      c.globalAlpha = 1;
+      c.scale(1/6,1/6);
+      c.beginPath();
+      c.arc(0,0,.97,0,TAU);
+      c.clip();
+      const metal = c.createLinearGradient(-.25,-1,.26,1);
+      for (const [t, color] of [[0,'#a1a1a6'],[.13,'#fff'],[.31,'#e5e5e8'],[.51,'#737378'],[.62,'#222226'],[.82,'#9a9a9f'],[1,'#fff']]) {
+        metal.addColorStop(t, color);
+      }
+      c.fillStyle = metal;
+      c.fillRect(-1,-1,2,2);
+      const rim = c.createRadialGradient(0,0,.6,0,0,1);
+      rim.addColorStop(0,'#ffffff00'); rim.addColorStop(.7,'#ffffff47'); rim.addColorStop(1,'#ffffffec');
+      c.fillStyle = rim;
+      c.fillRect(-1,-1,2,2);
+      c.fillStyle = '#fff';
+      c.beginPath();
+      c.ellipse(-.31,-.5,.41,.21,-.48,0,TAU);
+      c.fill();
+      c.globalCompositeOperation = 'lighter';
+      c.drawImage(spark,-2.3,-2.5,4,4);
+    });
+    function stamp(sprite, x, y, r, intensity) {
+      ctx.globalAlpha = clamp(intensity);
+      ctx.drawImage(sprite, x-r, y-r, r*2, r*2);
+    }
+
+    let width, height, cx, cy, radius, dpr;
+    let measuredFrames = 0, slowFrames = 0;
+    let paused = reducedMotion.matches, frame = 0, last = 0, time = 0;
+    let zoom = 1, targetZoom = 1, burstAge = 10, voice = 0;
+    let vx = 0, vy = 0, idle = 1;
+    const pointers = new Map();
+    const orientation = new Float64Array([1,0,0, 0,1,0, 0,0,1]);
+    function rotate(yaw, pitch) {
+      const m = orientation, c = cos(yaw), s = sin(yaw), u = cos(pitch), v = sin(pitch);
+      for (let i = 0; i < 3; i++) {
+        const x = m[i], y = m[i+3], z = m[i+6];
+        const depth = z*c - x*s;
+        m[i] = x*c + z*s;
+        m[i+3] = y*u + depth*v;
+        m[i+6] = depth*u - y*v;
+      }
+    }
+    function project(p, unit) {
+      const m = orientation, {x,y,z} = p;
+      const depth = m[6]*x + m[7]*y + m[8]*z;
+      const scale = 3.65 / (3.65 - depth);
+      p.sx = cx + unit * scale * (m[0]*x + m[1]*y + m[2]*z);
+      p.sy = cy + unit * scale * (m[3]*x + m[4]*y + m[5]*z);
+      p.depth = depth;
+      p.scale = scale;
+    }
+
+    function drawFibres(unit, pen, energy) {
+      for (const bin of bins) bin.length = 0;
+      for (const line of edges) {
+        const {a,b,control} = line;
+        project(control, unit);
+        const depth = (a.depth+b.depth) * .5;
+        const index = Math.floor(11.99 * clamp(.45 + depth*.39 + .34*(line.weight-.5)));
+        bins[index].push(line);
+      }
+      ctx.strokeStyle = '#fff';
+      for (let i = 0; i < bins.length; i++) {
+        const group = bins[i], light = i / (bins.length-1);
+        const alpha = (.16 + .6 * light ** 1.65) * (1 + .45*energy);
+        ctx.beginPath();
+        for (const {a,b,control} of group) {
+          ctx.moveTo(a.sx,a.sy);
+          ctx.quadraticCurveTo(control.sx,control.sy,b.sx,b.sy);
+        }
+        // Add the brightest filaments over the dimmer silver behind them.
+        ctx.globalCompositeOperation = i >= 7 ? 'lighter' : 'source-over';
+        ctx.globalAlpha = clamp(alpha);
+        ctx.lineWidth = (.46 + light*.64) * pen;
+        ctx.stroke();
+
+        // Finer, fanned-out strands share the same two synaptic terminals.
+        ctx.beginPath();
+        for (const {a,b,control,split,detail} of group) {
+          const dx = b.sx-a.sx, dy = b.sy-a.sy;
+          const mx = a.sx + dx*.5, my = a.sy + dy*.5;
+          const bx = control.sx-mx, by = control.sy-my;
+          ctx.moveTo(a.sx,a.sy);
+          ctx.quadraticCurveTo(mx-bx*.72+dy*split, my-by*.72-dx*split, b.sx,b.sy);
+          if (i < 4 || detail < .26) continue;
+          ctx.moveTo(a.sx,a.sy);
+          ctx.quadraticCurveTo(mx+bx*1.38-dy*split*.5, my+by*1.38+dx*split*.5, b.sx,b.sy);
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.lineWidth = (.46 + .27*light) * pen;
+        ctx.globalAlpha = clamp(alpha*.58);
+        ctx.stroke();
+      }
+    }
+
+    function drawNodes(pen, energy) {
+      // Opaque chrome keeps its dark reflections where bright fibres intersect.
+      ctx.globalCompositeOperation = 'source-over';
+      for (const p of nodes) {
+        const light = clamp(.52 + .47*p.depth);
+        const glint = (.5 + .5*sin(p.phase + time*p.rate)) ** 12;
+        p.r = p.size * pen * p.scale * (.78 + .43*light) * (1 + .15*glint);
+        const brightness = .22 + light*.7 + .2*p.light + glint*.26;
+        p.shine = glint * brightness;
+        stamp(silver, p.sx, p.sy, p.r*6, brightness + energy*.14);
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      for (const p of nodes) {
+        if (p.shine < .04) continue;
+        const x = p.sx - p.r*.28, y = p.sy - p.r*.42;
+        stamp(spark, x, y, p.r*3.6, p.shine);
+        if (p.shine > .22 && p.light > .52) {
+          ctx.globalAlpha = clamp((p.shine-.22) * .92);
+          ctx.drawImage(halo, x-p.r*11,y-1.6*pen,p.r*22,3.2*pen);
+          ctx.drawImage(halo, x-1.3*pen,y-p.r*6,2.6*pen,p.r*12);
+        }
+      }
+    }
+
+    function drawPulses(pen, energy) {
+      ctx.beginPath();
+      for (const p of pulses) {
+        const {a,b,control:c} = p.edge;
+        const t = p.reverse ? 1-p.t : p.t, u = 1-t;
+        p.x = a.sx*u*u + 2*c.sx*u*t + b.sx*t*t;
+        p.y = a.sy*u*u + 2*c.sy*u*t + b.sy*t*t;
+        const tail = (p.reverse ? -1 : 1) * Math.min(p.t, .17 + .13*energy);
+        const tx = p.x - tail * ((c.sx-a.sx)*u + (b.sx-c.sx)*t);
+        const ty = p.y - tail * ((c.sy-a.sy)*u + (b.sy-c.sy)*t);
+        ctx.moveTo(p.x,p.y);
+        ctx.quadraticCurveTo(tx,ty, 2*tx-p.x+tail*tail*(a.sx-2*c.sx+b.sx), 2*ty-p.y+tail*tail*(a.sy-2*c.sy+b.sy));
+      }
+      ctx.lineWidth = pen * (1.05 + .45*energy);
+      ctx.globalAlpha = .52;
+      ctx.stroke();
+      for (const p of pulses) {
+        const scale = (p.edge.a.scale + p.edge.b.scale) * .5;
+        const fade = clamp(Math.min(p.t,1-p.t)*12);
+        const size = pen * scale * p.size * (1 + energy*.38);
+        stamp(spark, p.x, p.y, size*9.2, fade*scale*(1.24 + energy));
+      }
+    }
+
+    function paint() {
+      const flash = exp(-3.3*burstAge);
+      const swell = 5.5 * burstAge * exp(-4.2*burstAge);
+      const breath = .5 + .5 * sin(time*1.14);
+      const energy = flash*1.65 + voice;
+      const unit = radius * zoom * (.988 + .024*breath + .15*swell + .018*voice);
+      const pen = clamp((unit/290)**.64, .72, 2.6);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#040406';
+      ctx.fillRect(0,0,width,height);
+      stamp(haze, cx,cy,unit*(1.14+.25*energy),.51 + .09*breath + .56*energy);
+      ctx.globalCompositeOperation = 'lighter';
+      stamp(halo, cx,cy,unit*(.32+.17*energy),.39 + .12*breath + .55*energy);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#fff';
+      for (const d of dust) {
+        project(d,unit);
+        const size = d.size * pen * d.scale;
+        ctx.globalAlpha = clamp(d.alpha * d.scale);
+        ctx.fillRect(d.sx,d.sy,size,size);
+      }
+      for (const p of nodes) project(p,unit);
+      drawFibres(unit,pen,energy);
+      drawNodes(pen,energy);
+      drawPulses(pen,energy);
+    }
+
+    // A phrase consists of short, uneven syllables followed by a breath.
+    let speaking = false, remaining = 0, age = 0, duration = 0, gap = 0, amplitude = 0;
+    function syllable(dt) {
+      age += dt;
+      if (age >= duration + gap) {
+        if (!remaining) remaining = 2 + Math.floor(Math.random()*7);
+        age -= duration + gap;
+        duration = .1 + Math.random()*.19;
+        amplitude = .42 + Math.random()*.58;
+        gap = --remaining ? Math.random()*.048 : .18 + Math.random()*.45;
+      }
+      return age < duration ? amplitude * sin(PI * (age/duration)**.66) : 0;
+    }
+
+    let audio = null, resetMic;
+    function volume() {
+      if (!audio?.analyser) return 0;
+      const { analyser, samples } = audio;
+      analyser.getFloatTimeDomainData(samples);
+      let sum = 0;
+      for (let i = 0; i < samples.length; i++) sum += samples[i]*samples[i];
+      const rms = sqrt(sum / samples.length);
+      return clamp((rms - .004) * 7) ** .65;
+    }
+    function micState(label, description, active = false) {
+      clearTimeout(resetMic);
+      mic.querySelector('span').textContent = label;
+      mic.setAttribute('aria-label', description);
+      mic.setAttribute('aria-pressed', String(active));
+      mic.setAttribute('aria-busy', String(label === 'Wait'));
+      mic.classList.toggle('blocked', label === 'Denied' || label === 'No mic');
+    }
+    function stopMic() {
+      if (audio) {
+        audio.stream?.getTracks().forEach(track => track.stop());
+        audio.source?.disconnect();
+        audio.context?.close().catch(() => {});
+        audio = null;
+      }
+      micState('Mic', 'Mic');
+    }
+    function micFailure(denied) {
+      stopMic();
+      micState(denied ? 'Denied' : 'No mic', denied ? 'Mic access denied. Allow microphone access in browser settings.' : 'Microphone unavailable. Check your device and connection.');
+      resetMic = setTimeout(() => micState('Mic','Mic'), 3500);
+    }
+    mic.addEventListener('click', async () => {
+      if (audio) { stopMic(); return; }
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio || !navigator.mediaDevices?.getUserMedia) { micFailure(false); return; }
+      const session = {};
+      audio = session;
+      micState('Wait', 'Cancel microphone request');
+      try {
+        session.context = new Audio();
+        const ready = session.context.resume().catch(() => false);
+        const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+        // A second tap may have cancelled this request while permission was pending.
+        if (audio !== session) { stream.getTracks().forEach(track => track.stop()); return; }
+        session.stream = stream;
+        stream.getAudioTracks()[0].onended = () => { if (audio === session) micFailure(false); };
+        if (await ready === false) throw new Error('Audio unavailable');
+        if (audio !== session) return;
+        session.source = session.context.createMediaStreamSource(stream);
+        session.analyser = session.context.createAnalyser();
+        session.analyser.fftSize = 1024;
+        session.samples = new Float32Array(session.analyser.fftSize);
+        session.source.connect(session.analyser);
+        speaking = false;
+        speak.setAttribute('aria-pressed', 'false');
+        micState('Mic', 'Mic', true);
+        setPaused(false);
+      } catch (err) {
+        if (audio === session) micFailure(err.name === 'NotAllowedError' || err.name === 'SecurityError');
+      }
+    });
+    speak.addEventListener('click', () => {
+      stopMic();
+      speaking = !speaking;
+      speak.setAttribute('aria-pressed', String(speaking));
+      if (speaking) {
+        remaining = age = duration = gap = 0;
+        setPaused(false);
+      }
+    });
+
+    function advance(dt) {
+      time += dt;
+      burstAge += dt;
+      const target = speaking ? syllable(dt) : volume();
+      voice += (target - voice) * (1 - exp(-dt * (target > voice ? 31 : 10)));
+      zoom += (targetZoom - zoom) * (1 - exp(-dt*16));
+      if (!pointers.size) {
+        idle += dt;
+        const friction = exp(-dt*3.6), travel = (1-friction)/3.6;
+        const drift = clamp(idle - .32) * dt;
+        rotate(vx*travel + drift*.084, vy*travel + drift*.032*cos(time*.23));
+        vx *= friction; vy *= friction;
+      }
+      const distance = dt * (1 + 3.7 * exp(-burstAge*2.35) + voice*1.9);
+      for (const p of pulses) {
+        const left = (1-p.t)/p.speed;
+        if (distance < left) p.t += distance*p.speed;
+        else { jump(p); p.t = (distance-left)*p.speed; }
+      }
+    }
+    function schedule() {
+      if (!frame && !document.hidden) frame = requestAnimationFrame(tick);
+    }
+    function tick(now) {
+      frame = 0;
+      if (!paused) {
+        const dt = last ? clamp((now-last)/1000,0,.08) : 0;
+        // Keep every node and signal on slower high-DPI screens. Reduce only
+        // the backing resolution if frames consistently miss the refresh.
+        if (dpr > 1 && dt) {
+          if (dt > .024) slowFrames++;
+          if (++measuredFrames === 48) {
+            if (slowFrames >= 10) sizeBuffer(Math.max(1, dpr - .25));
+            measuredFrames = slowFrames = 0;
+          }
+        }
+        advance(dt);
+        last = now;
+        schedule();
+      }
+      paint();
+    }
+    function setPaused(value) {
+      paused = value;
+      last = 0;
+      if (paused) {
+        vx = vy = 0;
+        targetZoom = zoom;
+        stopMic();
+      }
+      playback.classList.toggle('play', paused);
+      playback.querySelector('span').textContent = paused ? 'Play' : 'Pause';
+      schedule();
+    }
+    playback.addEventListener('click', () => setPaused(!paused));
+    reducedMotion.addEventListener('change', e => { if (e.matches) setPaused(true); });
+
+    function sizeBuffer(scale) {
+      dpr = scale;
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      ctx.setTransform(scale,0,0,scale,0,0);
+    }
+    function resize() {
+      const bounds = canvas.getBoundingClientRect();
+      width = bounds.width;
+      height = bounds.height;
+      measuredFrames = slowFrames = 0;
+      sizeBuffer(Math.min(2, window.devicePixelRatio || 1));
+      const area = document.querySelector('.controls').getBoundingClientRect();
+      const available = playback.getBoundingClientRect().top - area.top;
+      cx = area.left + area.width/2;
+      cy = area.top + available*.51;
+      radius = Math.max(1, Math.min(area.width*.405, available*.376));
+      schedule();
+    }
+    window.addEventListener('resize', resize);
+    window.addEventListener('pagehide', stopMic);
+    document.addEventListener('visibilitychange', () => {
+      last = 0;
+      if (document.hidden) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        pointers.clear();
+        stopMic();
+      } else resize();
+    });
+
+    function setZoom(value) {
+      targetZoom = clamp(value,.6,2);
+      if (paused) zoom = targetZoom;
+      schedule();
+    }
+    function burst() {
+      if (!paused) burstAge = 0;
+    }
+    let dragged, pinch;
+    function span() {
+      const [a,b] = pointers.values();
+      return Math.max(1, Math.hypot(a.x-b.x, a.y-b.y));
+    }
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || pointers.size >= 2) return;
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: e.timeStamp });
+      vx = vy = idle = 0;
+      dragged = pointers.size > 1;
+      if (dragged) pinch = span();
+    });
+    canvas.addEventListener('pointermove', e => {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      if (!dragged && dx*dx + dy*dy < 25) return;
+      dragged = true;
+      const seconds = Math.max(.004, (e.timeStamp - p.time) / 1000);
+      p.x = e.clientX; p.y = e.clientY; p.time = e.timeStamp;
+      if (pointers.size === 2) {
+        const next = span();
+        setZoom(targetZoom * next/pinch);
+        pinch = next;
+      } else {
+        const gain = 1.16 / (radius*zoom);
+        rotate(dx*gain,dy*gain);
+        const weight = paused ? 0 : 1 - exp(-seconds*25);
+        vx += (clamp(dx*gain/seconds,-6,6) - vx) * weight;
+        vy += (clamp(dy*gain/seconds,-6,6) - vy) * weight;
+        schedule();
+      }
+    });
+    function release(e) {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      pointers.delete(e.pointerId);
+      if (e.type !== 'pointerup' || e.timeStamp-p.time > 85) vx = vy = 0;
+      if (!dragged && e.type === 'pointerup' && Math.hypot(e.clientX-p.x,e.clientY-p.y) < 5) burst();
+    }
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1);
+      setZoom(targetZoom * exp(-dy*.0014));
+    }, {passive: false});
+    canvas.addEventListener('keydown', e => {
+      switch (e.key) {
+        case 'ArrowLeft': rotate(-.12,0); break;
+        case 'ArrowRight': rotate(.12,0); break;
+        case 'ArrowUp': rotate(0,-.12); break;
+        case 'ArrowDown': rotate(0,.12); break;
+        case '+': case '=': setZoom(targetZoom * 1.12); break;
+        case '-': setZoom(targetZoom / 1.12); break;
+        case 'Enter': burst(); break;
+        case ' ': setPaused(!paused); break;
+        default: return;
+      }
+      e.preventDefault();
+      schedule();
+    });
+
+    setPaused(paused);
+    resize();
+  })();
+  </script>
+</body>
+</html>
