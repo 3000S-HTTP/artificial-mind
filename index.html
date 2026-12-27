@@ -22,13 +22,27 @@
     .controls {
       position: fixed;
       inset-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
-      top: env(safe-area-inset-top, 0px);
       bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(16px, 5.5vh, 72px));
-      display: flex;
-      align-items: end;
-      justify-content: center;
-      gap: clamp(7px, 2.6vw, 14px);
+      padding-top: env(safe-area-inset-top, 0px);
       pointer-events: none;
+    }
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(7px, 1.6vw, 12px);
+      margin: auto;
+      width: calc(100% - 20px);
+    }
+    #hint {
+      position: absolute;
+      bottom: calc(100% + 12px);
+      inset-inline: 0;
+      text-align: center;
+      color: #d4d4da;
+      text-shadow: 0 1px 4px #040406, 0 0 10px #040406;
+      font: 400 clamp(11px, 3.1vw, 13px)/1.4 system-ui, sans-serif;
     }
     button {
       pointer-events: auto;
@@ -40,8 +54,8 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: clamp(6px, 2vw, 10px);
-      width: clamp(93px, 30vw, 122px);
+      gap: clamp(6px, 1.5vw, 9px);
+      width: clamp(96px, 17vw, 116px);
       height: clamp(44px, 6vh, 50px);
       padding: 0;
       font: 500 14px/1 system-ui, sans-serif;
@@ -53,11 +67,14 @@
       box-shadow: inset 0 1px 0 #ffffff0e, 0 3px 10px #0004;
       transition: border-color .18s, color .18s, box-shadow .18s, transform .18s;
     }
-    #mic { width: clamp(82px, 25vw, 104px); }
+    #mic, #file { width: clamp(84px, 15vw, 99px); }
+    #device-wrap { display: flex; border-radius: 100px; pointer-events: auto; }
+    button:disabled { opacity: .58; pointer-events: none; }
+    #device-wrap[tabindex] { cursor: not-allowed; }
     svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     #playback svg { fill: currentColor; stroke: none; }
     @media (hover: hover) {
-      button:hover { border-color: #68686d; color: white; box-shadow: inset 0 2px 16px #ffffff0b; }
+      button:enabled:hover { border-color: #68686d; box-shadow: inset 0 2px 16px #ffffff0b; }
     }
     button:active { transform: scale(.96); }
     button:focus-visible, canvas:focus-visible { outline: 2px solid white; outline-offset: 4px; }
@@ -68,8 +85,14 @@
       box-shadow: 0 0 22px #ffffff19;
       color: #09090b;
     }
-    #mic[aria-busy="true"] { border-style: dashed; }
-    #mic:not(.blocked) .slash, #playback.play .pause-icon, #playback:not(.play) .play-icon { display: none; }
+    button[aria-busy="true"] { border-style: dashed; border-color: #aaa; }
+    #playback.play .pause-icon, #playback:not(.play) .play-icon { display: none; }
+    @media (max-width: 549px) {
+      .buttons { max-width: 360px; gap: 9px; }
+      button, #mic, #file { width: calc((100% - 18px)/3); }
+      #device-wrap { width: calc((100% - 18px)/3); }
+      #device { width: 100%; }
+    }
     @media (max-width: 350px) {
       button { font-size: 13px; }
       svg { width: 16px; height: 16px; }
@@ -81,13 +104,25 @@
 <body>
   <canvas tabindex="0" aria-label="Artificial mind. Drag or use arrow keys to rotate. Pinch, scroll, or use plus and minus to zoom. Tap or press Enter for a burst."></canvas>
   <div class="controls" role="group" aria-label="Animation controls">
+    <div id="hint" role="status" aria-live="polite"></div>
+    <div class="buttons">
     <button id="speak" type="button" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m5-9v14M12 2v20m5-15v10m5-7v4"/></svg>
       Speak
     </button>
     <button id="mic" type="button" aria-pressed="false" aria-live="polite">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 19v3m-3.5 0h7"/><path class="slash" d="M2 2l20 20"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 19v3m-3.5 0h7"/></svg>
       <span>Mic</span>
+    </button>
+    <span id="device-wrap">
+      <button id="device" type="button" aria-pressed="false" aria-describedby="hint">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M8 21h8m-4-3v3M6 11h2l2-3 3 6 2-3h3"/></svg>
+        Device
+      </button>
+    </span>
+    <button id="file" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 15.5V4l6-1v4l-6 1m0 7.5c0 2.5-2.5 4.5-5.4 4.5C6 20 4 18.5 4 16.5s2.3-4 5.1-4c2.6 0 4.9 1.2 4.9 3Z"/></svg>
+      File
     </button>
     <button id="playback" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -96,6 +131,7 @@
       </svg>
       <span>Pause</span>
     </button>
+    </div>
   </div>
   <script>
   (() => {
@@ -104,6 +140,10 @@
     const ctx = canvas.getContext('2d', { alpha: false });
     const speak = document.getElementById('speak');
     const mic = document.getElementById('mic');
+    const device = document.getElementById('device');
+    const deviceWrap = document.getElementById('device-wrap');
+    const file = document.getElementById('file');
+    const hint = document.getElementById('hint');
     const playback = document.getElementById('playback');
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const { sin, cos, sqrt, exp, PI } = Math;
@@ -370,7 +410,7 @@
     }
 
     // A phrase consists of short, uneven syllables followed by a breath.
-    let speaking = false, remaining = 0, age = 0, duration = 0, gap = 0, amplitude = 0;
+    let remaining = 0, age = 0, duration = 0, gap = 0, amplitude = 0;
     function syllable(dt) {
       age += dt;
       if (age >= duration + gap) {
@@ -383,82 +423,222 @@
       return age < duration ? amplitude * sin(PI * (age/duration)**.66) : 0;
     }
 
-    let audio = null, resetMic;
-    function volume() {
-      if (!audio?.analyser) return 0;
-      const { analyser, samples } = audio;
+    const AudioEngine = window.AudioContext || window.webkitAudioContext;
+    const micKey = 'artificial-mind.mic';
+    const shareHint = 'Tick “Share audio” in the sharing dialog.';
+    const unsupported = 'Device audio needs desktop Chrome or Edge.';
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    device.disabled = !AudioEngine || mobile || !navigator.mediaDevices?.getDisplayMedia ||
+      !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+    if (device.disabled) {
+      deviceWrap.tabIndex = 0;
+      deviceWrap.setAttribute('aria-label', unsupported);
+    }
+
+    let active = null, hintTimer;
+    function showHint(text = '', timeout = 4400) {
+      clearTimeout(hintTimer);
+      hint.textContent = text;
+      if (text && timeout) hintTimer = setTimeout(() => { hint.textContent = ''; }, timeout);
+    }
+    function deviceHint() {
+      if (active?.button !== device) showHint(device.disabled ? unsupported : shareHint);
+    }
+    deviceWrap.addEventListener('pointerenter', deviceHint);
+    deviceWrap.addEventListener('focusin', deviceHint);
+    deviceWrap.addEventListener('click', () => { if (device.disabled) deviceHint(); });
+
+    function rememberMic(on) {
+      try {
+        if (on) localStorage.setItem(micKey, 'on');
+        else localStorage.removeItem(micKey);
+      } catch { /* Storage may be disabled. Live audio still works. */ }
+    }
+    function stopTracks(stream) {
+      for (const track of stream.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+    }
+    // Each request owns its resources. Invalidate it before stopping anything,
+    // including a permission dialog or a decode that has yet to finish.
+    function stopSource(keepPreference = false) {
+      const previous = active;
+      active = null;
+      showHint();
+      if (!keepPreference) rememberMic(false);
+      if (!previous) return;
+      const {button, stream, input, source, analyser, context} = previous;
+      button.setAttribute('aria-pressed', 'false');
+      button.removeAttribute('aria-busy');
+      if (stream) stopTracks(stream);
+      if (input) input.remove();
+      if (source) {
+        if (button === file) {
+          source.onended = null;
+          source.stop();
+        }
+        source.disconnect();
+      }
+      analyser?.disconnect();
+      context?.close().catch(() => {});
+    }
+    function fail(session, message) {
+      if (session !== active) return;
+      stopSource();
+      showHint(message);
+    }
+    function ready(session) {
+      session.button.removeAttribute('aria-busy');
+      session.button.setAttribute('aria-pressed', 'true');
+      showHint();
+    }
+    function volume(dt) {
+      if (!active?.analyser || !active.source) return 0;
+      const { analyser, samples } = active;
       analyser.getFloatTimeDomainData(samples);
       let sum = 0;
       for (let i = 0; i < samples.length; i++) sum += samples[i]*samples[i];
-      const rms = sqrt(sum / samples.length);
-      return clamp((rms - .004) * 7) ** .65;
+      // A decaying peak follows recording levels without amplifying silence.
+      const rms = Math.max(0, sqrt(sum / samples.length) - (active.button === mic ? .003 : .0004));
+      active.peak = Math.max(.018, rms, active.peak * exp(-dt*.55));
+      return clamp(rms / active.peak) ** .78;
     }
-    function micState(label, description, active = false) {
-      clearTimeout(resetMic);
-      mic.querySelector('span').textContent = label;
-      mic.setAttribute('aria-label', description);
-      mic.setAttribute('aria-pressed', String(active));
-      mic.setAttribute('aria-busy', String(label === 'Wait'));
-      mic.classList.toggle('blocked', label === 'Denied' || label === 'No mic');
+    function connectCapture(session) {
+      if (!session.context || !session.stream || session.source) return;
+      const audioOnly = new MediaStream(session.stream.getAudioTracks());
+      session.source = session.context.createMediaStreamSource(audioOnly);
+      session.source.connect(session.analyser);
+      // Capture ends at the analyser. Only local file playback has an output.
     }
-    function stopMic() {
-      if (audio) {
-        audio.stream?.getTracks().forEach(track => track.stop());
-        audio.source?.disconnect();
-        audio.context?.close().catch(() => {});
-        audio = null;
-      }
-      micState('Mic', 'Mic');
-    }
-    function micFailure(denied) {
-      stopMic();
-      micState(denied ? 'Denied' : 'No mic', denied ? 'Mic access denied. Allow microphone access in browser settings.' : 'Microphone unavailable. Check your device and connection.');
-      resetMic = setTimeout(() => micState('Mic','Mic'), 3500);
-    }
-    mic.addEventListener('click', async () => {
-      if (audio) { stopMic(); return; }
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio || !navigator.mediaDevices?.getUserMedia) { micFailure(false); return; }
-      const session = {};
-      audio = session;
-      micState('Wait', 'Cancel microphone request');
+    function enableAudio(session) {
       try {
-        session.context = new Audio();
-        const ready = session.context.resume().catch(() => false);
-        const stream = await navigator.mediaDevices.getUserMedia({audio: true});
-        // A second tap may have cancelled this request while permission was pending.
-        if (audio !== session) { stream.getTracks().forEach(track => track.stop()); return; }
+        if (!session.context) {
+          session.context = new AudioEngine();
+          session.analyser = session.context.createAnalyser();
+          session.analyser.fftSize = 1024;
+          session.samples = new Float32Array(session.analyser.fftSize);
+          connectCapture(session);
+        }
+        session.context.resume().catch(() => fail(session, 'Audio unavailable. Tap to retry.'));
+        return true;
+      } catch {
+        fail(session, 'Audio is unavailable in this browser.');
+        return false;
+      }
+    }
+    function unlockAudio(event) {
+      if (event.target.closest('button, input')) return;
+      if (!paused && active && active.button !== speak && active.context?.state !== 'running') {
+        enableAudio(active);
+      }
+    }
+    document.addEventListener('click', unlockAudio, true);
+    document.addEventListener('keydown', unlockAudio, true);
+
+    async function capture(session) {
+      const system = session.button === device;
+      if (system) showHint(shareHint, 0);
+      try {
+        const stream = system
+          ? await navigator.mediaDevices.getDisplayMedia({video: true, audio: true, systemAudio: 'include'})
+          : await navigator.mediaDevices.getUserMedia({audio: true});
+        if (active !== session) { stopTracks(stream); return; }
         session.stream = stream;
-        stream.getAudioTracks()[0].onended = () => { if (audio === session) micFailure(false); };
-        if (await ready === false) throw new Error('Audio unavailable');
-        if (audio !== session) return;
-        session.source = session.context.createMediaStreamSource(stream);
-        session.analyser = session.context.createAnalyser();
-        session.analyser.fftSize = 1024;
-        session.samples = new Float32Array(session.analyser.fftSize);
-        session.source.connect(session.analyser);
-        speaking = false;
-        speak.setAttribute('aria-pressed', 'false');
-        micState('Mic', 'Mic', true);
-        setPaused(false);
-      } catch (err) {
-        if (audio === session) micFailure(err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        for (const track of stream.getVideoTracks()) track.stop();
+        const track = stream.getAudioTracks()[0];
+        if (!track || track.readyState === 'ended') {
+          fail(session, system ? 'No audio shared. Tick “Share audio” and retry.' : 'No microphone available.');
+          return;
+        }
+        track.onended = () => { if (active === session) stopSource(); };
+        connectCapture(session);
+        if (!system) rememberMic(true);
+        ready(session);
+      } catch (error) {
+        const denied = ['NotAllowedError','SecurityError'].includes(error.name);
+        if (system) fail(session, denied ? 'Device sharing canceled or blocked.' : unsupported);
+        else fail(session, denied ? 'Microphone blocked. Check site permissions.' : 'Microphone unavailable.');
       }
-    });
-    speak.addEventListener('click', () => {
-      stopMic();
-      speaking = !speaking;
-      speak.setAttribute('aria-pressed', String(speaking));
-      if (speaking) {
+    }
+    function chooseFile(session) {
+      const input = session.input = document.createElement('input');
+      input.type = 'file';
+      input.hidden = true;
+      input.accept = 'audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.aiff';
+      document.body.appendChild(input);
+      input.oncancel = () => { if (active === session) stopSource(); };
+      input.onchange = async () => {
+        if (active !== session) return;
+        const selected = input.files[0];
+        if (!selected) { stopSource(); return; }
+        input.remove();
+        session.input = null;
+        try {
+          if (!paused && session.context.state !== 'running' && !enableAudio(session)) return;
+          // Decode directly in the context unlocked by the File tap, so Safari
+          // doesn't need to allow a separate media element to autoplay.
+          const bytes = await selected.arrayBuffer();
+          if (session !== active) return;
+          const buffer = await session.context.decodeAudioData(bytes);
+          if (session !== active) return;
+          const player = session.context.createBufferSource();
+          player.buffer = buffer;
+          player.connect(session.analyser);
+          session.analyser.connect(session.context.destination);
+          player.onended = () => { if (active === session) stopSource(); };
+          player.start();
+          session.source = player;
+          ready(session);
+        } catch { fail(session, 'Cannot play this file. Try MP3, WAV or M4A.'); }
+      };
+      input.click();
+    }
+    function selectMode(button) {
+      const off = active?.button === button && !active.checking;
+      stopSource();
+      if (off) return;
+      const session = active = { button, peak: .08 };
+      if (button === speak) {
         remaining = age = duration = gap = 0;
-        setPaused(false);
+        ready(session);
+      } else {
+        if (!enableAudio(session)) return;
+        button.setAttribute('aria-busy', 'true');
+        if (button === file) chooseFile(session);
+        else capture(session);
       }
-    });
+      setPaused(false);
+    }
+    for (const button of [speak, mic, device, file]) {
+      button.addEventListener('click', () => selectMode(button));
+    }
+    async function restoreMic(fromPlay = false) {
+      if (paused || active || document.hidden || !AudioEngine || !navigator.mediaDevices?.getUserMedia) return;
+      const session = { button: mic, peak: .08, checking: true };
+      try {
+        if (localStorage.getItem(micKey) !== 'on') return;
+        active = session;
+        if (fromPlay && !enableAudio(session)) return;
+        const permission = await navigator.permissions.query({name:'microphone'});
+        if (active !== session) return;
+        if (permission.state === 'granted' && !paused && !document.hidden) {
+          // Start authorized capture now. On a fresh visit the first gesture
+          // creates the audio graph, even if the permission check is pending.
+          session.checking = false;
+          mic.setAttribute('aria-busy', 'true');
+          capture(session);
+          return;
+        }
+      } catch { /* Missing storage or permission support: wait for a Mic tap. */ }
+      if (active === session) stopSource(true);
+    }
 
     function advance(dt) {
       time += dt;
       burstAge += dt;
-      const target = speaking ? syllable(dt) : volume();
+      const target = active?.button === speak ? syllable(dt) : volume(dt);
       voice += (target - voice) * (1 - exp(-dt * (target > voice ? 31 : 10)));
       zoom += (targetZoom - zoom) * (1 - exp(-dt*16));
       if (!pointers.size) {
@@ -503,13 +683,22 @@
       if (paused) {
         vx = vy = 0;
         targetZoom = zoom;
-        stopMic();
+        if (active?.button === file) {
+          const session = active;
+          session.context.suspend().catch(() => fail(session, 'Could not pause playback.'));
+        } else if (active?.button !== speak) stopSource(true);
       }
       playback.classList.toggle('play', paused);
       playback.querySelector('span').textContent = paused ? 'Play' : 'Pause';
       schedule();
     }
-    playback.addEventListener('click', () => setPaused(!paused));
+    function togglePlayback() {
+      setPaused(!paused);
+      if (paused) return;
+      if (active?.button === file) enableAudio(active);
+      else restoreMic(true);
+    }
+    playback.addEventListener('click', togglePlayback);
     reducedMotion.addEventListener('change', e => { if (e.matches) setPaused(true); });
 
     function sizeBuffer(scale) {
@@ -525,22 +714,27 @@
       measuredFrames = slowFrames = 0;
       sizeBuffer(Math.min(2, window.devicePixelRatio || 1));
       const area = document.querySelector('.controls').getBoundingClientRect();
-      const available = playback.getBoundingClientRect().top - area.top;
+      const top = parseFloat(getComputedStyle(document.querySelector('.controls')).paddingTop);
+      const available = area.top;
       cx = area.left + area.width/2;
-      cy = area.top + available*.51;
+      cy = top + available*.51;
       radius = Math.max(1, Math.min(area.width*.405, available*.376));
       schedule();
     }
     window.addEventListener('resize', resize);
-    window.addEventListener('pagehide', stopMic);
+    window.addEventListener('pagehide', () => stopSource(true));
+    window.addEventListener('pageshow', e => { if (e.persisted) restoreMic(); });
     document.addEventListener('visibilitychange', () => {
       last = 0;
       if (document.hidden) {
         cancelAnimationFrame(frame);
         frame = 0;
         pointers.clear();
-        stopMic();
-      } else resize();
+        if (active?.button === mic) stopSource(true);
+      } else {
+        resize();
+        restoreMic();
+      }
     });
 
     function setZoom(value) {
@@ -607,7 +801,7 @@
         case '+': case '=': setZoom(targetZoom * 1.12); break;
         case '-': setZoom(targetZoom / 1.12); break;
         case 'Enter': burst(); break;
-        case ' ': setPaused(!paused); break;
+        case ' ': togglePlayback(); break;
         default: return;
       }
       e.preventDefault();
@@ -616,6 +810,7 @@
 
     setPaused(paused);
     resize();
+    restoreMic();
   })();
   </script>
 </body>

@@ -2,7 +2,18 @@
 
 `index.html` is the entire app. It needs no dependencies or build step. To preview it locally, run `python -m http.server 8000 --bind 127.0.0.1` in this folder and open <http://127.0.0.1:8000>.
 
-Drag to rotate, pinch or scroll to zoom, and tap for a burst. With the canvas focused, use the arrow keys, `+` / `-`, and Enter. **Speak** simulates speech visually. **Mic** reacts to live volume on HTTPS or localhost. Audio stays on the device; turning Mic off, pausing, or leaving the page stops capture. Reduced-motion users start paused.
+Drag to rotate, pinch or scroll to zoom, and tap for a burst. With the canvas focused, use the arrow keys, `+` / `-`, Enter, and Space. Reduced-motion users start paused.
+
+## Audio
+
+Choose one mode at a time. Tap the selected mode again to turn it off. Audio stays on your device; nothing is recorded or uploaded.
+
+- **Speak** simulates a voice rhythm silently.
+- **Mic** uses your microphone on HTTPS or localhost. If you leave it on, the next visit checks permission and restarts capture only if already granted. Tap the canvas to unlock sound analysis if needed.
+- **Device** works in supported desktop Chromium browsers. Pick a tab or screen and tick **Share audio**. The browser and OS determine which sources support audio. Only audio is analyzed. Every session needs a new selection.
+- **File** plays local audio through your speakers. Choose a browser-supported file such as MP3, WAV or M4A. The file is decoded in memory, so long recordings can exceed mobile memory limits.
+
+**Pause** freezes the animation, pauses file playback and stops live capture. Resume with **Play**. Device sharing must be selected again.
 
 ## Deploy to Vercel
 
