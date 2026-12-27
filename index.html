@@ -28,12 +28,9 @@
     }
     .buttons {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: center;
-      gap: clamp(7px, 1.6vw, 12px);
-      margin: auto;
-      width: calc(100% - 20px);
+      gap: 8px;
     }
     #hint {
       position: absolute;
@@ -45,39 +42,59 @@
       font: 400 clamp(11px, 3.1vw, 13px)/1.4 system-ui, sans-serif;
     }
     button {
+      position: relative;
+      box-sizing: border-box;
+      appearance: none;
       pointer-events: auto;
       touch-action: manipulation;
       user-select: none;
       -webkit-user-select: none;
       -webkit-tap-highlight-color: transparent;
       cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: clamp(6px, 1.5vw, 9px);
-      width: clamp(96px, 17vw, 116px);
-      height: clamp(44px, 6vh, 50px);
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 36px;
+      height: 36px;
       padding: 0;
-      font: 500 14px/1 system-ui, sans-serif;
-      letter-spacing: .015em;
-      color: #ececef;
-      border-radius: 100px;
-      border: 1px solid #38383d;
-      background: linear-gradient(175deg, #1d1d20f5, #101013f5 78%);
-      box-shadow: inset 0 1px 0 #ffffff0e, 0 3px 10px #0004;
-      transition: border-color .18s, color .18s, box-shadow .18s, transform .18s;
+      color: #dcdce1;
+      border-radius: 50%;
+      border: 1px solid #ffffff38;
+      background: linear-gradient(#242428b3, #141417bd);
+      box-shadow: inset 0 1px 0 #ffffff08, 0 2px 6px #0003;
+      transition: border-color .18s, color .18s, box-shadow .18s;
     }
-    #mic, #file { width: clamp(84px, 15vw, 99px); }
-    #device-wrap { display: flex; border-radius: 100px; pointer-events: auto; }
-    button:disabled { opacity: .58; pointer-events: none; }
-    #device-wrap[tabindex] { cursor: not-allowed; }
-    svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    #playback svg { fill: currentColor; stroke: none; }
+    #device-wrap { position: relative; display: flex; border-radius: 50%; pointer-events: auto; }
+    /* Centers are 44px apart. Adjacent hit areas meet at the gap midpoint. */
+    button::after, #device-wrap[tabindex]::after {
+      content: '';
+      position: absolute;
+      inset: 50% auto auto 50%;
+      transform: translate(-50%, -50%);
+      width: 44px;
+      height: 44px;
+    }
+    button:disabled, button[aria-disabled="true"] { opacity: .42; }
+    button:disabled { pointer-events: none; }
+    #device-wrap[tabindex], button[aria-disabled="true"] { cursor: not-allowed; }
+    button svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
     @media (hover: hover) {
-      button:enabled:hover { border-color: #68686d; box-shadow: inset 0 2px 16px #ffffff0b; }
+      button:enabled:not([aria-disabled]):not([aria-pressed="true"]):hover {
+        color: white;
+        border-color: #ffffff73;
+        box-shadow: inset 0 0 12px #ffffff12;
+      }
     }
-    button:active { transform: scale(.96); }
-    button:focus-visible, canvas:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+    button:active:not([aria-disabled]) svg { transform: scale(.91); }
+    button:focus-visible, #device-wrap:focus-visible, canvas:focus-visible { outline: 2px solid white; outline-offset: 2px; }
     canvas:focus-visible { outline-offset: -3px; }
     button[aria-pressed="true"] {
       border-color: #fff;
@@ -87,16 +104,6 @@
     }
     button[aria-busy="true"] { border-style: dashed; border-color: #aaa; }
     #playback.play .pause-icon, #playback:not(.play) .play-icon { display: none; }
-    @media (max-width: 549px) {
-      .buttons { max-width: 360px; gap: 9px; }
-      button, #mic, #file { width: calc((100% - 18px)/3); }
-      #device-wrap { width: calc((100% - 18px)/3); }
-      #device { width: 100%; }
-    }
-    @media (max-width: 350px) {
-      button { font-size: 13px; }
-      svg { width: 16px; height: 16px; }
-    }
     @media (max-height: 500px) { .controls { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); } }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }
   </style>
@@ -106,31 +113,40 @@
   <div class="controls" role="group" aria-label="Animation controls">
     <div id="hint" role="status" aria-live="polite"></div>
     <div class="buttons">
-    <button id="speak" type="button" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m5-9v14M12 2v20m5-15v10m5-7v4"/></svg>
-      Speak
-    </button>
-    <button id="mic" type="button" aria-pressed="false" aria-live="polite">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 19v3m-3.5 0h7"/></svg>
-      <span>Mic</span>
-    </button>
-    <span id="device-wrap">
-      <button id="device" type="button" aria-pressed="false" aria-describedby="hint">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M8 21h8m-4-3v3M6 11h2l2-3 3 6 2-3h3"/></svg>
-        Device
+      <button id="speak" type="button" aria-label="Speak" title="Speak" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 10v4m5-8v12m5-15v18m5-14v10m5-7v4"/>
+        </svg>
       </button>
-    </span>
-    <button id="file" type="button" aria-pressed="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 15.5V4l6-1v4l-6 1m0 7.5c0 2.5-2.5 4.5-5.4 4.5C6 20 4 18.5 4 16.5s2.3-4 5.1-4c2.6 0 4.9 1.2 4.9 3Z"/></svg>
-      File
-    </button>
-    <button id="playback" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <g class="pause-icon"><rect x="5.5" y="3.5" width="4.5" height="17" rx="1.4"/><rect x="14" y="3.5" width="4.5" height="17" rx="1.4"/></g>
-        <path class="play-icon" d="M6 4a1.25 1.25 0 0 1 1.9-1L21 11a1.2 1.2 0 0 1 0 2L7.9 21A1.25 1.25 0 0 1 6 20Z"/>
-      </svg>
-      <span>Pause</span>
-    </button>
+      <button id="mic" type="button" aria-label="Mic" title="Mic" aria-pressed="false" aria-live="polite">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="8.5" y="2" width="7" height="13" rx="3.5"/>
+          <path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5V22m-3 0h6"/>
+        </svg>
+      </button>
+      <span id="device-wrap">
+        <button id="device" type="button" aria-label="Device" title="Device" aria-pressed="false" aria-describedby="hint">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1.5" y="3" width="21" height="14.5" rx="2.25"/>
+            <path d="M12 17.5V21m-4 0h8M6.5 9h2.25L12 6.5V14l-3.25-2.5H6.5Zm9-1a3.2 3.2 0 0 1 0 4.5"/>
+          </svg>
+        </button>
+      </span>
+      <button id="file" type="button" aria-label="File" title="File" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <ellipse cx="8.5" cy="17.5" rx="4.5" ry="3.5"/>
+          <path d="M13 17.5V3l7 2v4l-7-2"/>
+        </svg>
+      </button>
+      <button id="playback" type="button" aria-label="Pause" title="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <g class="pause-icon">
+            <rect x="5.5" y="4" width="4" height="16" rx="1"/>
+            <rect x="14.5" y="4" width="4" height="16" rx="1"/>
+          </g>
+          <path class="play-icon" d="M6.5 4.6a.8.8 0 0 1 1.2-.7l12 7.4a.8.8 0 0 1 0 1.4l-12 7.4a.8.8 0 0 1-1.2-.7Z"/>
+        </svg>
+      </button>
     </div>
   </div>
   <script>
@@ -429,6 +445,8 @@
     const unsupported = 'Device audio needs desktop Chrome or Edge.';
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!AudioEngine || !navigator.mediaDevices?.getUserMedia) mic.setAttribute('aria-disabled', 'true');
+    if (!AudioEngine) file.setAttribute('aria-disabled', 'true');
     device.disabled = !AudioEngine || mobile || !navigator.mediaDevices?.getDisplayMedia ||
       !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
     if (device.disabled) {
@@ -612,7 +630,13 @@
       setPaused(false);
     }
     for (const button of [speak, mic, device, file]) {
-      button.addEventListener('click', () => selectMode(button));
+      button.addEventListener('click', () => {
+        if (button.hasAttribute('aria-disabled')) {
+          showHint(button === mic ? 'Microphone unavailable.' : 'Audio is unavailable in this browser.');
+          return;
+        }
+        selectMode(button);
+      });
     }
     async function restoreMic(fromPlay = false) {
       if (paused || active || document.hidden || !AudioEngine || !navigator.mediaDevices?.getUserMedia) return;
@@ -689,7 +713,8 @@
         } else if (active?.button !== speak) stopSource(true);
       }
       playback.classList.toggle('play', paused);
-      playback.querySelector('span').textContent = paused ? 'Play' : 'Pause';
+      playback.title = paused ? 'Play' : 'Pause';
+      playback.setAttribute('aria-label', playback.title);
       schedule();
     }
     function togglePlayback() {
