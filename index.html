@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#040406">
   <meta name="apple-mobile-web-app-title" content="Mind">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="favicon.svg" type="image/svg+xml" sizes="any">
@@ -21,8 +24,10 @@
       height: 100%;
       touch-action: none;
       cursor: grab;
+      transition: opacity .55s;
       -webkit-tap-highlight-color: transparent;
     }
+    canvas.asleep { opacity: .32; transition-duration: 2s; }
     canvas:active { cursor: grabbing; }
     .controls {
       position: fixed;
@@ -36,7 +41,11 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
+      transition: opacity .35s;
     }
+    .buttons.faded { opacity: 0; }
+    .buttons.faded button, .buttons.faded #device-wrap { pointer-events: none; }
+    button[hidden] { display: none; }
     #hint {
       position: absolute;
       bottom: calc(100% + 12px);
@@ -109,8 +118,9 @@
     }
     button[aria-busy="true"] { border-style: dashed; border-color: #aaa; }
     #playback.play .pause-icon, #playback:not(.play) .play-icon { display: none; }
+    #fullscreen[aria-pressed="false"] .exit-icon, #fullscreen[aria-pressed="true"] .enter-icon { display: none; }
     @media (max-height: 500px) { .controls { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); } }
-    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { button, .buttons, canvas, canvas.asleep { transition: none; } }
   </style>
 </head>
 <body>
@@ -152,6 +162,12 @@
           <path class="play-icon" d="M6.5 4.6a.8.8 0 0 1 1.2-.7l12 7.4a.8.8 0 0 1 0 1.4l-12 7.4a.8.8 0 0 1-1.2-.7Z"/>
         </svg>
       </button>
+      <button id="fullscreen" type="button" aria-label="Fullscreen" title="Fullscreen" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="enter-icon" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+          <path class="exit-icon" d="M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3"/>
+        </svg>
+      </button>
     </div>
   </div>
   <script>
@@ -166,10 +182,19 @@
     const file = document.getElementById('file');
     const hint = document.getElementById('hint');
     const playback = document.getElementById('playback');
+    const fullscreen = document.getElementById('fullscreen');
+    const buttons = document.querySelector('.buttons');
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const { sin, cos, sqrt, exp, PI } = Math;
     const TAU = 2 * PI;
     const clamp = (n, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
+    function smooth(t) {
+      t = clamp(t);
+      return t*t*(3-2*t);
+    }
+    function approach(value, target, rate, dt) {
+      return value + (target-value)*(1-exp(-dt*rate));
+    }
     let seed = 17111;
     function random() {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -195,7 +220,9 @@
         for (let k = shell ? 0 : 240; k < i; k++) nearest = Math.min(nearest, distance2(nodes[k], p));
         if (nearest > separation) { best = p; separation = nearest; }
       }
-      nodes.push({ ...best, id: i, phase: random() * TAU, rate: .8 + random() * 1.3,
+      nodes.push({ ...best, id: i, links: [], charge: 0, wave: 0, growth: 1,
+        start: .32 * Math.hypot(best.x,best.y,best.z) + .1 * (i % 17)/16,
+        phase: random() * TAU, rate: .8 + random() * 1.3,
         size: 1.25 + 3.8 * random() ** 2.3, light: random(), sx: 0, sy: 0, depth: 0, scale: 1 });
     }
 
@@ -212,7 +239,10 @@
         const bend = spherical(length * (.2 + .32 * random()));
         const bow = .5 + length * (random() * .18 + .04);
         const control = { x: (a.x+b.x)*bow + bend.x, y: (a.y+b.y)*bow + bend.y, z: (a.z+b.z)*bow + bend.z };
-        edges.push({ a, b, control, length, weight: random(), split: random() - .5, detail: random() });
+        const edge = { a, b, control, length, weight: random(), split: random() - .5, detail: random() };
+        edges.push(edge);
+        a.links.push(edge);
+        b.links.push(edge);
       }
     }
     const bins = Array.from({length: 12}, () => []);
@@ -220,10 +250,14 @@
       const r = random() ** .7 * 1.48 + .03;
       return { ...spherical(r), size: .8 + random() ** 3 * 1.05, alpha: (.14 + random() * .46) * clamp(2.5 - r * 1.35) };
     });
-    function jump(pulse) {
-      pulse.edge = edges[Math.floor(random() * edges.length)];
+    function jump(pulse, from) {
+      // A thinking pulse continues through the node it just lit up.
+      const choices = from ? from.links : edges;
+      let i = Math.floor(random() * choices.length);
+      if (choices[i] === pulse.edge) i = (i+1) % choices.length;
+      pulse.edge = choices[i];
       pulse.speed = (.105 + random() * .16) / Math.max(.13, pulse.edge.length);
-      pulse.reverse = random() < .5;
+      pulse.reverse = from ? from === pulse.edge.b : random() < .5;
     }
     const pulses = Array.from({length: 110}, () => {
       const pulse = { t: random(), size: .8 + random() * .75 };
@@ -285,9 +319,13 @@
     }
 
     let width, height, cx, cy, radius, dpr;
-    let measuredFrames = 0, slowFrames = 0;
+    let measuredFrames = 0, slowFrames = 0, quality = 1;
     let paused = reducedMotion.matches, frame = 0, last = 0, time = 0;
     let zoom = 1, targetZoom = 1, burstAge = 10, voice = 0;
+    let birth = reducedMotion.matches ? 1 : 0, sleeping = false, wakeAge = 10;
+    let state = 'idle', listening = 0, thinking = 0, speaking = 0;
+    let sounding = false, thinkUntil = 0, wavePhase = 0, pulseCount = 16;
+    let bass = 0, mid = 0, treble = 0, sparkBudget = 0;
     let vx = 0, vy = 0, idle = 1;
     const pointers = new Map();
     const orientation = new Float64Array([1,0,0, 0,1,0, 0,0,1]);
@@ -311,19 +349,21 @@
       p.scale = scale;
     }
 
-    function drawFibres(unit, pen, energy) {
+    function drawFibres(unit, pen, energy, reveal) {
       for (const bin of bins) bin.length = 0;
       for (const line of edges) {
         const {a,b,control} = line;
-        project(control, unit);
+        if (a.growth < .05 || b.growth < .05) continue;
+        project(control, unit * (a.growth+b.growth)*.5);
         const depth = (a.depth+b.depth) * .5;
-        const index = Math.floor(11.99 * clamp(.45 + depth*.39 + .34*(line.weight-.5)));
+        const index = Math.floor(11.99 * clamp(.45 + depth*.39 + .34*(line.weight-.5) + .19*(a.wave+b.wave)));
         bins[index].push(line);
       }
       ctx.strokeStyle = '#fff';
       for (let i = 0; i < bins.length; i++) {
         const group = bins[i], light = i / (bins.length-1);
-        const alpha = (.16 + .6 * light ** 1.65) * (1 + .45*energy);
+        if (!group.length) continue;
+        const alpha = (.16 + .6 * light ** 1.65) * (1 + .45*energy) * reveal;
         ctx.beginPath();
         for (const {a,b,control} of group) {
           ctx.moveTo(a.sx,a.sy);
@@ -336,6 +376,7 @@
         ctx.stroke();
 
         // Finer, fanned-out strands share the same two synaptic terminals.
+        if (light < (1-quality)*.85) continue;
         ctx.beginPath();
         for (const {a,b,control,split,detail} of group) {
           const dx = b.sx-a.sx, dy = b.sy-a.sy;
@@ -343,7 +384,7 @@
           const bx = control.sx-mx, by = control.sy-my;
           ctx.moveTo(a.sx,a.sy);
           ctx.quadraticCurveTo(mx-bx*.72+dy*split, my-by*.72-dx*split, b.sx,b.sy);
-          if (i < 4 || detail < .26) continue;
+          if (i < 4 || detail < 1-.74*quality) continue;
           ctx.moveTo(a.sx,a.sy);
           ctx.quadraticCurveTo(mx+bx*1.38-dy*split*.5, my+by*1.38+dx*split*.5, b.sx,b.sy);
         }
@@ -354,22 +395,23 @@
       }
     }
 
-    function drawNodes(pen, energy) {
+    function drawNodes(pen, energy, gentle) {
       // Opaque chrome keeps its dark reflections where bright fibres intersect.
       ctx.globalCompositeOperation = 'source-over';
       for (const p of nodes) {
+        if (p.growth < .01) { p.shine = 0; continue; }
         const light = clamp(.52 + .47*p.depth);
-        const glint = (.5 + .5*sin(p.phase + time*p.rate)) ** 12;
-        p.r = p.size * pen * p.scale * (.78 + .43*light) * (1 + .15*glint);
+        const glint = gentle ? 0 : (.5 + .5*sin(p.phase + time*p.rate)) ** 12;
+        p.r = p.size * pen * p.scale * (.78 + .43*light) * (1 + .15*glint + .28*p.wave) * sqrt(p.growth);
         const brightness = .22 + light*.7 + .2*p.light + glint*.26;
-        p.shine = glint * brightness;
-        stamp(silver, p.sx, p.sy, p.r*6, brightness + energy*.14);
+        p.shine = (glint * brightness + p.wave*.8 + p.charge) * p.growth;
+        stamp(silver, p.sx, p.sy, p.r*6, (brightness + energy*.14 + .24*p.wave) * p.growth);
       }
       ctx.globalCompositeOperation = 'lighter';
       for (const p of nodes) {
         if (p.shine < .04) continue;
         const x = p.sx - p.r*.28, y = p.sy - p.r*.42;
-        stamp(spark, x, y, p.r*3.6, p.shine);
+        stamp(spark, x, y, p.r*(3.6 + p.charge*3), p.shine);
         if (p.shine > .22 && p.light > .52) {
           ctx.globalAlpha = clamp((p.shine-.22) * .92);
           ctx.drawImage(halo, x-p.r*11,y-1.6*pen,p.r*22,3.2*pen);
@@ -378,10 +420,12 @@
       }
     }
 
-    function drawPulses(pen, energy) {
+    function drawPulses(pen, energy, reveal) {
       ctx.beginPath();
-      for (const p of pulses) {
+      for (let i = 0; i < pulseCount; i++) {
+        const p = pulses[i];
         const {a,b,control:c} = p.edge;
+        if (a.growth < .05 || b.growth < .05) continue;
         const t = p.reverse ? 1-p.t : p.t, u = 1-t;
         p.x = a.sx*u*u + 2*c.sx*u*t + b.sx*t*t;
         p.y = a.sy*u*u + 2*c.sy*u*t + b.sy*t*t;
@@ -392,42 +436,81 @@
         ctx.quadraticCurveTo(tx,ty, 2*tx-p.x+tail*tail*(a.sx-2*c.sx+b.sx), 2*ty-p.y+tail*tail*(a.sy-2*c.sy+b.sy));
       }
       ctx.lineWidth = pen * (1.05 + .45*energy);
-      ctx.globalAlpha = .52;
+      ctx.globalAlpha = .52*reveal;
       ctx.stroke();
-      for (const p of pulses) {
+      for (let i = 0; i < pulseCount; i++) {
+        const p = pulses[i];
+        if (p.edge.a.growth < .05 || p.edge.b.growth < .05) continue;
         const scale = (p.edge.a.scale + p.edge.b.scale) * .5;
         const fade = clamp(Math.min(p.t,1-p.t)*12);
         const size = pen * scale * p.size * (1 + energy*.38);
-        stamp(spark, p.x, p.y, size*9.2, fade*scale*(1.24 + energy));
+        stamp(spark, p.x, p.y, size*9.2, fade*scale*(1.24 + energy)*reveal);
       }
     }
 
+    // Draw incoming light on curved paths between rotating shell nodes and the core.
+    function drawInward(pen, reveal) {
+      const strength = listening * reveal;
+      if (strength < .01) return;
+      ctx.beginPath();
+      for (let i = 0; i < 28*quality; i++) {
+        const p = nodes[i*8], x = p.sx-cx, y = p.sy-cy;
+        const t = 1 - (p.light + wavePhase*(.57+.19*p.rate)) % 1;
+        const curve = .58*sin(p.phase), bend = t*(1-t)*curve;
+        const headX = cx+x*t-y*bend, headY = cy+y*t+x*bend;
+        const tail = t + .105*sin(PI*t), tailBend = tail*(1-tail)*curve;
+        ctx.moveTo(cx+x*tail-y*tailBend, cy+y*tail+x*tailBend);
+        ctx.lineTo(headX,headY);
+        stamp(spark, headX, headY, pen*(9+5*p.light), strength*sin(PI*t));
+      }
+      ctx.lineWidth = pen*1.1;
+      ctx.globalAlpha = .55*strength;
+      ctx.stroke();
+    }
+
     function paint() {
-      const flash = exp(-3.3*burstAge);
-      const swell = 5.5 * burstAge * exp(-4.2*burstAge);
-      const breath = .5 + .5 * sin(time*1.14);
-      const energy = flash*1.65 + voice;
-      const unit = radius * zoom * (.988 + .024*breath + .15*swell + .018*voice);
+      const gentle = reducedMotion.matches;
+      const flash = gentle ? 0 : exp(-3.3*burstAge) + 3*wakeAge*exp(-4*wakeAge);
+      const swell = gentle ? 0 : 5.5 * burstAge * exp(-4.2*burstAge);
+      const breath = .5 + .5 * sin(time*.88);
+      const energy = (flash*1.65 + voice*.32 + mid*.94 + thinking*.34) * (gentle ? .4 : 1);
+      const scale = .986 + .028*breath + .15*swell - .085*listening + bass*(gentle ? .012 : .064);
+      const unit = radius * zoom * scale;
       const pen = clamp((unit/290)**.64, .72, 2.6);
+      const reveal = smooth(birth);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#040406';
       ctx.fillRect(0,0,width,height);
-      stamp(haze, cx,cy,unit*(1.14+.25*energy),.51 + .09*breath + .56*energy);
+      if (birth < 1) stamp(spark,cx,cy,pen*15 + unit*.22*reveal,1-reveal);
+      if (!reveal) return;
+      stamp(haze, cx,cy,unit*(1.14+.25*energy)*reveal,(.51 + .09*breath + .4*energy)*reveal);
       ctx.globalCompositeOperation = 'lighter';
-      stamp(halo, cx,cy,unit*(.32+.17*energy),.39 + .12*breath + .55*energy);
+      const pump = bass * (gentle ? .25 : 1);
+      stamp(halo, cx,cy,unit*(.32+.12*energy+.37*pump)*reveal,(.39 + .12*breath + .37*energy + .46*pump)*reveal);
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#fff';
-      for (const d of dust) {
-        project(d,unit);
+      for (let i = 0; i < dust.length*quality*reveal; i++) {
+        const d = dust[i];
+        project(d,unit*reveal);
         const size = d.size * pen * d.scale;
-        ctx.globalAlpha = clamp(d.alpha * d.scale);
+        ctx.globalAlpha = clamp(d.alpha * d.scale * reveal);
         ctx.fillRect(d.sx,d.sy,size,size);
       }
-      for (const p of nodes) project(p,unit);
-      drawFibres(unit,pen,energy);
-      drawNodes(pen,energy);
-      drawPulses(pen,energy);
+      for (const p of nodes) {
+        p.growth = birth === 1 ? 1 : smooth((birth-p.start)/(1-p.start));
+        project(p,unit*p.growth);
+        // A moving bright front follows the projected radius across both nodes and fibres.
+        if (speaking > .005) {
+          const dx = p.sx-cx, dy = p.sy-cy;
+          const phase = (wavePhase - sqrt(dx*dx+dy*dy)/(unit*1.28) + 2) % 1;
+          p.wave = speaking * smooth(1-Math.abs(phase-.15)/.15) * (gentle ? .18 : 1);
+        } else p.wave = 0;
+      }
+      drawFibres(unit,pen,energy,reveal);
+      drawNodes(pen,energy,gentle);
+      drawPulses(pen,energy,reveal);
+      drawInward(pen,reveal);
     }
 
     // A phrase consists of short, uneven syllables followed by a breath.
@@ -466,7 +549,7 @@
       if (text && timeout) hintTimer = setTimeout(() => { hint.textContent = ''; }, timeout);
     }
     function deviceHint() {
-      if (active?.button !== device) showHint(device.disabled ? unsupported : shareHint);
+      if (!sleeping && !ignoreClick && active?.button !== device) showHint(device.disabled ? unsupported : shareHint);
     }
     deviceWrap.addEventListener('pointerenter', deviceHint);
     deviceWrap.addEventListener('focusin', deviceHint);
@@ -517,16 +600,57 @@
       session.button.setAttribute('aria-pressed', 'true');
       showHint();
     }
-    function volume(dt) {
-      if (!active?.analyser || !active.source) return 0;
-      const { analyser, samples } = active;
-      analyser.getFloatTimeDomainData(samples);
-      let sum = 0;
-      for (let i = 0; i < samples.length; i++) sum += samples[i]*samples[i];
-      // A decaying peak follows recording levels without amplifying silence.
-      const rms = Math.max(0, sqrt(sum / samples.length) - (active.button === mic ? .003 : .0004));
-      active.peak = Math.max(.018, rms, active.peak * exp(-dt*.55));
-      return clamp(rms / active.peak) ** .78;
+    function bandLevel(session, index, floor, dt, decay) {
+      const {spectrum, cuts, peaks} = session;
+      // Add spectral power, not dB. Negligible bins and sub-floor bands stay dark.
+      let power = 0;
+      for (let i = cuts[index]; i < cuts[index+1]; i++) {
+        if (spectrum[i] > -86) power += 10 ** (spectrum[i]*.1);
+      }
+      const level = Math.max(0, sqrt(power)-floor);
+      peaks[index] = Math.max(.008, level, peaks[index]*exp(-dt*decay));
+      return (level / peaks[index]) ** .78;
+    }
+    function readSound(dt) {
+      const s = active;
+      let level = 0, low = 0, middle = 0, high = 0;
+      if (s?.button === speak) {
+        level = syllable(dt);
+        low = level * (.65 + .3*sin(age*19));
+        middle = level * (.78 + .22*cos(age*46));
+        high = level * (.2 + .8*exp(-age*13)) * (.65 + .35*sin(time*31));
+        s.audible = level > .045 || (s.audible && age < duration+.14);
+      } else if (s?.source) {
+        const {analyser, samples} = s;
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (let i = 0; i < samples.length; i++) sum += samples[i]*samples[i];
+        const rms = sqrt(sum/samples.length);
+        const live = s.button === mic;
+        // Learn room tone slowly and gate the raw signal before applying gain.
+        if (live) s.floor = approach(s.floor, Math.min(.009,rms), rms < s.floor ? 2 : .45, dt);
+        const gate = live ? Math.max(.008,s.floor*2.5) : .0015;
+        const above = rms > gate*(s.audible ? .66 : 1);
+        s.attack = above ? s.attack+dt : 0;
+        s.quiet = above ? 0 : s.quiet+dt;
+        if (s.attack >= (live ? .045 : .022)) s.audible = true;
+        if (s.quiet > .16) s.audible = false;
+        if (s.audible && above) {
+          const amplitude = rms - gate*.55;
+          s.peak = Math.max(.018, amplitude, s.peak*exp(-dt*.55));
+          level = (amplitude/s.peak) ** .78;
+          analyser.getFloatFrequencyData(s.spectrum);
+          const floor = Math.max(gate*.22, rms*.012);
+          low = bandLevel(s,0,floor,dt,.58);
+          middle = bandLevel(s,1,floor,dt,.82);
+          high = bandLevel(s,2,floor,dt,1.25);
+        }
+      }
+      voice = approach(voice,level,level > voice ? 26 : 9,dt);
+      bass = approach(bass,low,low > bass ? 19 : 5.5,dt);
+      mid = approach(mid,middle,middle > mid ? 29 : 9,dt);
+      treble = approach(treble,high,high > treble ? 43 : 15,dt);
+      return !!s?.audible;
     }
     function connectCapture(session) {
       if (!session.context || !session.stream || session.source) return;
@@ -540,8 +664,16 @@
         if (!session.context) {
           session.context = new AudioEngine();
           session.analyser = session.context.createAnalyser();
-          session.analyser.fftSize = 1024;
-          session.samples = new Float32Array(session.analyser.fftSize);
+          const analyser = session.analyser;
+          analyser.fftSize = 2048;
+          analyser.smoothingTimeConstant = .15;
+          session.samples = new Float32Array(analyser.fftSize);
+          session.spectrum = new Float32Array(analyser.frequencyBinCount);
+          session.cuts = [35,250,4000,16000].map(hz =>
+            Math.min(analyser.frequencyBinCount, Math.ceil(hz * analyser.fftSize / session.context.sampleRate)));
+          session.peaks = [.04,.035,.018];
+          session.floor = .004;
+          session.quiet = session.attack = 0;
           connectCapture(session);
         }
         session.context.resume().catch(() => fail(session, 'Audio unavailable. Tap to retry.'));
@@ -664,24 +796,178 @@
       if (active === session) stopSource(true);
     }
 
-    function advance(dt) {
-      time += dt;
+    const root = document.documentElement;
+    const standard = document.fullscreenEnabled && root.requestFullscreen && document.exitFullscreen;
+    const prefixed = document.webkitFullscreenEnabled && root.webkitRequestFullscreen && document.webkitExitFullscreen;
+    fullscreen.hidden = !(standard || prefixed) || /iPhone|iPod/.test(navigator.userAgent);
+    function inFullscreen() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+    function syncFullscreen() {
+      const on = inFullscreen();
+      fullscreen.title = on ? 'Exit fullscreen' : 'Fullscreen';
+      fullscreen.setAttribute('aria-label', fullscreen.title);
+      fullscreen.setAttribute('aria-pressed', String(on));
+      resize();
+    }
+    fullscreen.addEventListener('click', async () => {
+      try {
+        if (inFullscreen()) {
+          if (standard) await document.exitFullscreen();
+          else await document.webkitExitFullscreen();
+        } else if (standard) await root.requestFullscreen();
+        else await root.webkitRequestFullscreen();
+      } catch { showHint('Fullscreen is unavailable.'); }
+    });
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+
+    let lock = null, requesting = false, pageActive = true, lockRetry;
+    function wantsLock() {
+      return pageActive && !document.hidden && !sleeping;
+    }
+    async function syncLock() {
+      if (!navigator.wakeLock?.request) return;
+      clearTimeout(lockRetry);
+      if (!wantsLock()) {
+        const old = lock;
+        lock = null;
+        old?.release().catch(() => {});
+        return;
+      }
+      if (requesting || lock) return;
+      requesting = true;
+      try {
+        const sentinel = await navigator.wakeLock.request('screen');
+        if (!wantsLock()) { sentinel.release().catch(() => {}); return; }
+        lock = sentinel;
+        sentinel.addEventListener('release', () => {
+          if (sentinel !== lock) return;
+          lock = null;
+          if (wantsLock()) lockRetry = setTimeout(syncLock, 3000);
+        });
+      } catch { /* Power policy may refuse a lock. Retry on the next interaction. */ }
+      finally { requesting = false; }
+    }
+
+    // Controls follow input only. Audible frames also postpone sleep, without
+    // keeping the controls visible or creating a new timeout every frame.
+    let lastActivity = performance.now(), sleepTimer, hideTimer, ignoreClick = false;
+    function checkSleep() {
+      clearTimeout(sleepTimer);
+      const remaining = 90000 - (performance.now() - lastActivity);
+      if (remaining > 0) {
+        sleepTimer = setTimeout(checkSleep,remaining);
+      } else {
+        sleeping = true;
+        canvas.classList.add('asleep');
+        syncLock();
+      }
+    }
+    function activity() {
+      lastActivity = performance.now();
+      if (!sleeping) return;
+      sleeping = false;
+      canvas.classList.remove('asleep');
+      if (!reducedMotion.matches) wakeAge = 0;
+      checkSleep();
+      syncLock();
+      schedule();
+    }
+    function revealButtons() {
+      buttons.classList.remove('faded');
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => buttons.classList.add('faded'),4000);
+    }
+    function consume(e) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    window.addEventListener('pointerdown', e => {
+      const waking = sleeping;
+      ignoreClick = waking || buttons.classList.contains('faded');
+      activity();
+      revealButtons();
+      syncLock();
+      // A reveal may turn into a drag, but it cannot trigger a tap burst.
+      if (waking || (ignoreClick && e.target !== canvas)) consume(e);
+    },true);
+    window.addEventListener('click', e => {
+      if (e.target instanceof HTMLInputElement) return;
+      const skip = sleeping || ignoreClick || buttons.classList.contains('faded');
+      ignoreClick = false;
+      activity();
+      revealButtons();
+      if (skip) consume(e);
+    },true);
+    window.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse' && !e.buttons) return;
+      if (!sleeping) activity();
+      revealButtons();
+    },true);
+    window.addEventListener('keydown', e => {
+      const waking = sleeping;
+      ignoreClick = false;
+      activity();
+      revealButtons();
+      syncLock();
+      if (waking) consume(e);
+    },true);
+    window.addEventListener('wheel', e => {
+      if (sleeping) consume(e);
+      activity();
+      revealButtons();
+    },{capture:true,passive:false});
+    buttons.addEventListener('focusin', revealButtons);
+
+    function advance(dt, now) {
+      const audible = readSound(dt);
+      if (audible) activity();
+      else if (sounding) thinkUntil = now+2000;
+      sounding = audible;
+      if (burstAge < .95) state = 'thinking';
+      else if (audible) state = active.button === mic ? 'listening' : 'speaking';
+      else state = now < thinkUntil ? 'thinking' : 'idle';
+      listening = approach(listening, +(state === 'listening'), 6, dt);
+      thinking = approach(thinking, +(state === 'thinking'), 6, dt);
+      speaking = approach(speaking, +(state === 'speaking'), 6, dt);
+
+      birth = Math.min(1,birth + dt/3);
       burstAge += dt;
-      const target = active?.button === speak ? syllable(dt) : volume(dt);
-      voice += (target - voice) * (1 - exp(-dt * (target > voice ? 31 : 10)));
+      const step = dt * (sleeping ? .12 : 1);
+      time += step;
+      wavePhase += step*(.68 + .77*mid);
       zoom += (targetZoom - zoom) * (1 - exp(-dt*16));
       if (!pointers.size) {
         idle += dt;
         const friction = exp(-dt*3.6), travel = (1-friction)/3.6;
-        const drift = clamp(idle - .32) * dt;
+        const drift = clamp(idle - .32) * step * (1 + 2.9*thinking - .44*listening);
         rotate(vx*travel + drift*.084, vy*travel + drift*.032*cos(time*.23));
         vx *= friction; vy *= friction;
       }
-      const distance = dt * (1 + 3.7 * exp(-burstAge*2.35) + voice*1.9);
-      for (const p of pulses) {
-        const left = (1-p.t)/p.speed;
-        if (distance < left) p.t += distance*p.speed;
-        else { jump(p); p.t = (distance-left)*p.speed; }
+      const decay = exp(-dt*12);
+      for (const p of nodes) p.charge *= decay;
+      if (!reducedMotion.matches && treble > .09) {
+        sparkBudget += dt * 68 * treble * quality;
+        while (sparkBudget >= 1) {
+          nodes[Math.floor(random()*nodes.length)].charge = .65 + .6*treble;
+          sparkBudget--;
+        }
+      }
+      const count = 16 + 94*thinking + 38*speaking + 14*listening;
+      pulseCount = Math.round(Math.min(pulses.length, count*quality));
+      const distance = step * (.68 + 3.4*thinking + 2.45*mid + 2.6*exp(-burstAge*2.35));
+      for (let i = 0; i < pulseCount; i++) {
+        const p = pulses[i];
+        let travel = distance;
+        while (travel*p.speed >= 1-p.t) {
+          travel -= (1-p.t)/p.speed;
+          const next = thinking > .18 ? (p.reverse ? p.edge.a : p.edge.b) : null;
+          if (next && !reducedMotion.matches) next.charge = thinking;
+          jump(p,next);
+          p.t = 0;
+        }
+        p.t += travel*p.speed;
       }
     }
     function schedule() {
@@ -689,21 +975,25 @@
     }
     function tick(now) {
       frame = 0;
+      if (sleeping && last && now-last < 60) { schedule(); return; }
+      const dt = last ? clamp((now-last)/1000,0,.08) : 0;
+      wakeAge += dt;
       if (!paused) {
-        const dt = last ? clamp((now-last)/1000,0,.08) : 0;
-        // Keep every node and signal on slower high-DPI screens. Reduce only
-        // the backing resolution if frames consistently miss the refresh.
-        if (dpr > 1 && dt) {
+        if (!sleeping && dt) {
           if (dt > .024) slowFrames++;
-          if (++measuredFrames === 48) {
-            if (slowFrames >= 10) sizeBuffer(Math.max(1, dpr - .25));
+          // Degrade auxiliary strands and particle counts before sacrificing the main network.
+          if (++measuredFrames === 30) {
+            if (slowFrames >= 5) {
+              quality = Math.max(.35, quality - .2);
+              if (dpr > 1) sizeBuffer(Math.max(1, dpr - .25));
+            }
             measuredFrames = slowFrames = 0;
           }
         }
-        advance(dt);
-        last = now;
-        schedule();
+        advance(dt,now);
       }
+      last = now;
+      if (!paused || wakeAge < 2) schedule();
       paint();
     }
     function setPaused(value) {
@@ -729,7 +1019,13 @@
       else restoreMic(true);
     }
     playback.addEventListener('click', togglePlayback);
-    reducedMotion.addEventListener('change', e => { if (e.matches) setPaused(true); });
+    reducedMotion.addEventListener('change', e => {
+      if (!e.matches) return;
+      birth = 1;
+      wakeAge = burstAge = 10;
+      for (const p of nodes) p.charge = 0;
+      setPaused(true);
+    });
 
     function sizeBuffer(scale) {
       dpr = scale;
@@ -742,29 +1038,44 @@
       width = bounds.width;
       height = bounds.height;
       measuredFrames = slowFrames = 0;
-      sizeBuffer(Math.min(2, window.devicePixelRatio || 1));
+      // Leave some GPU headroom for the first frames on high-DPI phones.
+      const cap = Math.min(width,height) < 500 ? 1.75 : 2;
+      sizeBuffer(Math.min(cap, window.devicePixelRatio || 1));
       const area = document.querySelector('.controls').getBoundingClientRect();
       const top = parseFloat(getComputedStyle(document.querySelector('.controls')).paddingTop);
-      const available = area.top;
+      const available = area.top - top;
       cx = area.left + area.width/2;
       cy = top + available*.51;
       radius = Math.max(1, Math.min(area.width*.405, available*.376));
       schedule();
     }
     window.addEventListener('resize', resize);
-    window.addEventListener('pagehide', () => stopSource(true));
-    window.addEventListener('pageshow', e => { if (e.persisted) restoreMic(); });
+    window.addEventListener('pagehide', () => {
+      pageActive = false;
+      syncLock();
+      stopSource(true);
+    });
+    window.addEventListener('pageshow', e => {
+      if (!e.persisted) return;
+      pageActive = true;
+      checkSleep();
+      syncLock();
+      restoreMic();
+    });
     document.addEventListener('visibilitychange', () => {
       last = 0;
       if (document.hidden) {
         cancelAnimationFrame(frame);
         frame = 0;
         pointers.clear();
+        ignoreClick = false;
         if (active?.button === mic) stopSource(true);
       } else {
+        checkSleep();
         resize();
         restoreMic();
       }
+      syncLock();
     });
 
     function setZoom(value) {
@@ -773,7 +1084,10 @@
       schedule();
     }
     function burst() {
-      if (!paused) burstAge = 0;
+      if (birth < 1) {
+        birth = 1;
+        schedule();
+      } else if (!paused) burstAge = 0;
     }
     let dragged, pinch;
     function span() {
@@ -784,7 +1098,7 @@
       if (e.button !== 0 || pointers.size >= 2) return;
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, time: e.timeStamp });
-      vx = vy = idle = 0;
+      if (!ignoreClick) vx = vy = idle = 0;
       dragged = pointers.size > 1;
       if (dragged) pinch = span();
     });
@@ -793,6 +1107,7 @@
       if (!p) return;
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       if (!dragged && dx*dx + dy*dy < 25) return;
+      if (!dragged && ignoreClick) vx = vy = idle = 0;
       dragged = true;
       const seconds = Math.max(.004, (e.timeStamp - p.time) / 1000);
       p.x = e.clientX; p.y = e.clientY; p.time = e.timeStamp;
@@ -813,6 +1128,7 @@
       const p = pointers.get(e.pointerId);
       if (!p) return;
       pointers.delete(e.pointerId);
+      if (ignoreClick && !dragged) return;
       if (e.type !== 'pointerup' || e.timeStamp-p.time > 85) vx = vy = 0;
       if (!dragged && e.type === 'pointerup' && Math.hypot(e.clientX-p.x,e.clientY-p.y) < 5) burst();
     }
@@ -840,6 +1156,9 @@
 
     setPaused(paused);
     resize();
+    revealButtons();
+    checkSleep();
+    syncLock();
     restoreMic();
   })();
   </script>
